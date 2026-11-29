@@ -286,7 +286,6 @@ saas-growth-analytics/
 
 **Sudharshana Suryanarayanan** · [GitHub @sudh1404](https://github.com/sudh1404)
 
-Built with the help of an AI assistant (Claude) for code and documentation; all analysis, results and the Power BI
-report were reviewed and validated by the author. Licensed under [MIT](LICENSE).
+Licensed under [MIT](LICENSE).
 
 </div>
