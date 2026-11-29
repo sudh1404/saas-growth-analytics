@@ -238,9 +238,7 @@ The bridge model wins, and its prediction intervals come from its own backtest e
 | SQL analyses | **22 / 22** run; MRR bridge reconciliation difference = 0; NRR / GRR cross-checked |
 | Integration tests | **11 / 11** `pytest` tests pass (metrics re-derived independently in Python, out-of-time split, forecast intervals, determinism) |
 | Power BI | Report KPIs match SQL-computed validation targets |
-| Reproducibility | Repeated runs produce byte-identical outputs (fixed seeds, deterministic ordering) |
-| CI | GitHub Actions runs the pipeline and tests on every push |
-
+| Reproducibility | Repeated runs reproduce identical results (fixed seeds, deterministic ordering); tiny floating-point differences can occur across operating systems |
 ## Project structure
 ```
 saas-growth-analytics/
