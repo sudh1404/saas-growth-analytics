@@ -105,7 +105,9 @@ against SQL-computed targets ([`validation_targets.csv`](powerbi/validation_targ
 | **Revenue and Growth** | **Executive Overview** |
 | ![Revenue](reports/figures/dashboard/page4_revenue_growth.png) | ![Executive](reports/figures/dashboard/page1_executive_overview.png) |
 
-- **Open it:** [`powerbi/CloudDesk_SaaS_Growth.pbix`](powerbi/CloudDesk_SaaS_Growth.pbix), with the data included.
+- **Download it:** [`CloudDesk_SaaS_Growth.pbix`](https://github.com/sudh1404/saas-growth-analytics/raw/main/powerbi/CloudDesk_SaaS_Growth.pbix)
+  (data included) and open it in Power BI Desktop. GitHub cannot preview `.pbix` files in the browser; to explore the
+  dashboard without downloading anything, use the [live dashboard](https://sudh1404.github.io/saas-growth-analytics/).
 - **Review it as code:** [`powerbi/CloudDesk_Dashboard/`](powerbi/CloudDesk_Dashboard): the same report as a Power BI
   Project (TMDL model and PBIR pages in plain text).
 - **Model design:**
@@ -332,8 +334,6 @@ saas-growth-analytics/
 <div align="center">
 
 **Sudharshana Suryanarayanan** · [GitHub @sudh1404](https://github.com/sudh1404)
-
-Built by Sudharshana Suryanarayanan, with AI assistance.
 
 Licensed under [MIT](LICENSE).
 
