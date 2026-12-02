@@ -263,8 +263,13 @@ table _Measures
 
 	measure 'Cohort Customers' = ```
 			
-			        CALCULATE ( DISTINCTCOUNT ( fct_mrr[account_id] ), REMOVEFILTERS ( dim_date ),
-			                    REMOVEFILTERS ( fct_mrr[months_since_start] ), fct_mrr[months_since_start] = 0 )
+			        -- only cohorts old enough to have reached this month count in the denominator
+			        VAR _k = MAX ( fct_mrr[months_since_start] )
+			        VAR _last = CALCULATE ( MAX ( fct_mrr[month] ), REMOVEFILTERS () )
+			        RETURN
+			            CALCULATE ( DISTINCTCOUNT ( fct_mrr[account_id] ), REMOVEFILTERS ( dim_date ),
+			                        REMOVEFILTERS ( fct_mrr[months_since_start] ), fct_mrr[months_since_start] = 0,
+			                        fct_mrr[cohort_month] <= EDATE ( _last, -_k ) )
 			```
 		formatString: #,0
 		lineageTag: 5ddfb7a2-0819-4dc4-ba82-255956ef8de5

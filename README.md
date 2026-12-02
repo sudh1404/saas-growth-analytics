@@ -12,19 +12,24 @@ experimentation, churn prediction, revenue forecasting and an executive Power BI
 ![Power BI](https://img.shields.io/badge/Power%20BI-PBIP-F2C811?logo=powerbi&logoColor=black)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-![Executive Overview dashboard](reports/figures/dashboard/page1_executive_overview.png)
+### [▶ Open the live dashboard](https://sudh1404.github.io/saas-growth-analytics/)
+Interactive, runs in the browser, nothing to install.
+
+[![Live dashboard: executive overview](docs/images/web_overview.png)](https://sudh1404.github.io/saas-growth-analytics/)
 
 </div>
 
 > **Note:** CloudDesk is a fictional company and all data is synthetic (generated with a fixed seed). The numbers
-> demonstrate analytical method, not real-world benchmarks.
+> demonstrate analytical method, not real-world benchmarks. [How the data was generated, and which effects were built
+> into it](docs/synthetic_data.md).
 
 ---
 
 ## Table of contents
 - [Business problem](#business-problem)
 - [Key findings](#key-findings)
-- [Dashboard](#dashboard)
+- [Live dashboard](#live-dashboard)
+- [Power BI report](#power-bi-report)
 - [Architecture](#architecture)
 - [Tech stack](#tech-stack)
 - [Quick start](#quick-start)
@@ -56,7 +61,7 @@ CloudDesk sells a collaborative workspace on monthly plans (Starter **$29**, Pro
 | 💳 | **28% of churn is involuntary** (failed payments): the cheapest churn to fix. | 30% of churners leave within their first 2 months |
 | 💰 | **Every paid channel is profitable, but not equally.** Content returns the most per dollar. | Paid CAC **$462**; LTV/CAC from **8.8x** (Content) to **3.5x** (Partner) |
 | 🧪 | **Ship the pricing-page change.** Conversion lifted **+18.4%** with no guardrail harmed. | p = 0.004, 95% CI +1.2 to +6.1 pts, no sample-ratio mismatch |
-| ⚠️ | **198 customers are at high churn risk** ($13.6K MRR), each with reason codes for Customer Success. | Out-of-time ROC-AUC 0.74, PR-AUC 0.32 (base rate 8.2%) |
+| ⚠️ | **48 customers are at high churn risk** ($3.4K MRR) and 1,127 at medium risk, each with reason codes for Customer Success. | Out-of-time test with a 3-month purge gap: ROC-AUC 0.72 (95% CI 0.69-0.75), PR-AUC 0.30 vs an 8.4% base rate |
 | 🔮 | **MRR is projected to reach $469K by June 2026** (80% interval $447K-$490K). | SaaS-bridge model, backtest MAPE 1.8% |
 
 **Recommendations:**
@@ -64,11 +69,33 @@ CloudDesk sells a collaborative workspace on monthly plans (Starter **$29**, Pro
 - Build teammate invites into the core workflow.
 - Ship the annual-discount pricing banner.
 - Shift paid budget toward Content and referrals.
-- Run risk-based outreach to the 198 high-risk accounts, with a holdout group to measure the save rate.
+- Run risk-based outreach to the 48 high-risk accounts (and automated nudges for the medium tier), with a holdout group to measure the save rate.
 
 Full analysis with sized impact: **[Business insights report](reports/business_insights_report.md)**.
 
-## Dashboard
+## Live dashboard
+**[sudh1404.github.io/saas-growth-analytics](https://sudh1404.github.io/saas-growth-analytics/)**: a web version of the
+Power BI report that anyone can open in a browser. It is a static page served by GitHub Pages, rebuilt from the
+warehouse on every pipeline run (`scripts/build_web_dashboard.py` writes `site/data/dashboard.json`).
+
+| Page | What you can do |
+|---|---|
+| Executive overview | MRR by plan, monthly MRR bridge, headline KPIs and findings |
+| Acquisition & funnel | Filter by channel, company size and signup period; activation funnel, conversion by channel, unit economics table |
+| Retention & cohorts | Cohort heatmap (logo or revenue retention, by channel), retention curves, churn reasons, NRR / GRR |
+| Churn risk | Filter 4,233 scored customers by tier, plan, channel or reason; sortable risk list; model validation summary |
+| A/B test | Conversion with confidence intervals, guardrails, power and the ship decision |
+| Forecast | 6-month MRR forecast with 80% / 95% intervals and backtest error by model |
+
+Every chart has a **Table** button that shows the numbers behind it.
+
+| Acquisition & funnel | Churn risk |
+|---|---|
+| ![Acquisition](docs/images/web_acquisition.png) | ![Churn risk](docs/images/web_churn_risk.png) |
+| **Retention & cohorts** | **A/B test** |
+| ![Retention](docs/images/web_retention.png) | ![A/B test](docs/images/web_ab_test.png) |
+
+## Power BI report
 A four-page Power BI report built on a star-schema model with **58 DAX measures**. Every headline KPI is validated
 against SQL-computed targets ([`validation_targets.csv`](powerbi/validation_targets.csv)).
 
@@ -104,10 +131,11 @@ flowchart LR
     end
     subgraph Deliver["4 · Deliver"]
         MART --> EXP[Parquet exports] --> PBI[Power BI<br/>4 pages]
+        MART --> WEB[Live web dashboard<br/>GitHub Pages]
         SQL & PY --> REP[Insights report]
     end
 ```
-One command, `python run_pipeline.py`, runs all 12 steps end to end in about a minute. GitHub Actions runs the same
+One command, `python run_pipeline.py`, runs all 13 steps end to end in about a minute. GitHub Actions runs the same
 pipeline and test suite on every push.
 
 **Why DuckDB + dbt?** An embedded columnar database gives fast analytical SQL with no server to manage. dbt adds layered,
@@ -121,8 +149,8 @@ documented and tested transformations. The same models would run on Snowflake, B
 | Analysis & statistics | SQL, pandas, SciPy, statsmodels |
 | Machine learning | scikit-learn (logistic regression, gradient boosting, permutation importance) |
 | Forecasting | statsmodels, custom SaaS bridge model, rolling-origin backtesting |
-| BI & visualisation | Power BI (DAX, Power Query, PBIP), Matplotlib |
-| Engineering | pytest, GitHub Actions CI, reproducible pipeline |
+| BI & visualisation | Power BI (DAX, Power Query, PBIP), web dashboard (HTML, JavaScript, Chart.js), Matplotlib |
+| Engineering | pytest, GitHub Actions (CI and Pages deployment), reproducible pipeline |
 
 ## Quick start
 Requires **Python 3.11+**. No database server is needed: DuckDB is embedded.
@@ -140,7 +168,8 @@ python -m pytest -q                # integration tests
 
 | Command | What it does |
 |---|---|
-| `python run_pipeline.py --small` | Runs on a 15% sample (used by CI) |
+| `python run_pipeline.py --small` | Runs on a 15% sample (quick check; CI runs the full data) |
+| `python -m http.server -d site` | Serves the web dashboard locally at http://localhost:8000 |
 | `python run_pipeline.py --from dbt` | Resumes from a given step |
 | `python scripts/run_query.py sql/C01_mrr_bridge.sql` | Runs a single SQL analysis |
 | `cd saas_dbt && dbt docs generate --profiles-dir . && dbt docs serve --profiles-dir .` | Opens the dbt lineage graph |
@@ -209,8 +238,15 @@ Spearman correlation) and IQR-based outlier analysis.
 
 ### Churn prediction: [report](reports/churn_model/churn_model_report.md)
 - **Target:** a paying customer churns within the next 3 months.
-- **Leakage controls:** features use only data available at each monthly cutoff, and validation is **out-of-time**
-  (train → validation → test by date).
+- **Leakage controls:**
+  - Features use only data available at each monthly cutoff (including activation, which counts only if it happened
+    before the cutoff).
+  - Validation is **out-of-time** with a **3-month purge gap** between train, validation and test. The label looks 3
+    months ahead, so without the gap the last training labels would observe the validation months.
+  - `tests/test_churn_split.py` deletes every row after a cutoff and checks the features do not change, and checks the
+    split boundaries.
+- **Honest evaluation:** test ROC-AUC 0.72 and PR-AUC 0.30, with 95% confidence intervals from a bootstrap that resamples
+  whole customers. The model is a prototype on synthetic data, not a production system.
 - **Models:** baseline, logistic regression and gradient boosting, compared on precision, recall, F1, ROC-AUC, PR-AUC,
   calibration and confusion matrix.
 - **Decision threshold:** chosen by expected business value: outreach cost vs the value of saving a customer.
@@ -236,28 +272,40 @@ The bridge model wins, and its prediction intervals come from its own backtest e
 | Raw-data validation | **26 / 26** integrity checks pass (keys, relationships, ranges, payment consistency) |
 | dbt build | **158 / 158** nodes pass: 30 models and 128 tests (keys, relationships, accepted values, 10 business-rule tests such as *MRR bridge reconciles every month*) |
 | SQL analyses | **22 / 22** run; MRR bridge reconciliation difference = 0; NRR / GRR cross-checked |
-| Integration tests | **11 / 11** `pytest` tests pass (metrics re-derived independently in Python, out-of-time split, forecast intervals, determinism) |
+| Python tests | **26 / 26** `pytest` tests pass: metrics re-derived independently in Python, churn split boundaries and point-in-time features (leakage), model beats the no-skill baseline, built-in synthetic effects are recovered, forecast intervals, generator determinism |
 | Power BI | Report KPIs match SQL-computed validation targets |
 | Reproducibility | Repeated runs reproduce identical results (fixed seeds, deterministic ordering); tiny floating-point differences can occur across operating systems |
+### What runs automatically and what does not
+| Component | Checked automatically in CI (every push) | Manual |
+|---|---|---|
+| Data generation, raw validation, dbt models and tests | ✅ full pipeline | |
+| SQL analyses, EDA, A/B test, churn model, forecast, insights report | ✅ run end to end, key outputs tested | Reading the reports |
+| Churn leakage and model validity | ✅ `test_churn_split.py` | |
+| Synthetic-data effects | ✅ `test_synthetic_effects.py` | |
+| Live web dashboard | ✅ data rebuilt by the pipeline; deployed by the Pages workflow | Visual review |
+| Power BI report (.pbix) | | Open in Power BI Desktop and refresh; compare with `validation_targets.csv` |
+
 ## Project structure
 ```
 saas-growth-analytics/
-├── run_pipeline.py        # one-command pipeline (12 steps)
+├── run_pipeline.py        # one-command pipeline (13 steps)
 ├── scripts/               # data generation, validation, loading, SQL runner, exports
 ├── saas_dbt/              # dbt project: staging, intermediate, marts, tests
 ├── sql/                   # 22 analysis queries (A-E)
 ├── analysis/              # EDA, A/B test, churn model, forecast, insights report
 ├── powerbi/               # .pbix report, PBIP project, DAX, theme, build guide
+├── site/                  # live web dashboard (GitHub Pages)
 ├── reports/               # generated reports, charts and SQL results
-├── docs/                  # data dictionary, metric definitions, SQL catalogue
-├── tests/                 # pytest integration tests
-└── .github/workflows/     # CI
+├── docs/                  # synthetic-data notes, data dictionary, metric definitions, SQL catalogue
+├── tests/                 # pytest: pipeline outputs, leakage, model validity, synthetic effects
+└── .github/workflows/     # CI and GitHub Pages deployment
 ```
 
 ## Documentation
 | Document | Contents |
 |---|---|
 | [Business insights report](reports/business_insights_report.md) | Ten business questions answered with findings, metrics and recommended actions |
+| [Synthetic data](docs/synthetic_data.md) | How the data is generated, the effects built into it, and what that means for the results |
 | [Metric definitions](docs/metric_definitions.md) | Business definition and formula of every KPI, with assumptions |
 | [Data dictionary](docs/data_dictionary.md) | Every table and column: grain, type, null %, meaning |
 | [SQL catalogue](docs/sql_analyses.md) | What each of the 22 queries answers |
@@ -277,12 +325,15 @@ saas-growth-analytics/
 - CUPED variance reduction for experiments.
 - dbt snapshots for plan history.
 - Publish the report to the Power BI Service with scheduled refresh and row-level security.
+- Churn model: a longer history would allow a larger test window than the 2 monthly snapshots left after the purge gap.
 
 ---
 
 <div align="center">
 
 **Sudharshana Suryanarayanan** · [GitHub @sudh1404](https://github.com/sudh1404)
+
+Built by Sudharshana Suryanarayanan, with AI assistance.
 
 Licensed under [MIT](LICENSE).
 

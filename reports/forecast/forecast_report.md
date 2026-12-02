@@ -21,7 +21,7 @@ an ARR run-rate of **$5,623,020**. For reference, the other methods end at: naiv
 |---|---:|---:|---:|---:|
 | saas_bridge | 4,542 | 6,005 | 1.84% | +0.61% |
 | drift | 6,637 | 8,725 | 2.37% | -2.23% |
-| holt_damped | 7,127 | 9,816 | 2.53% | -2.34% |
+| holt_damped | 7,115 | 9,809 | 2.53% | -2.34% |
 | linear_trend | 11,888 | 13,293 | 4.59% | -4.59% |
 | naive | 58,192 | 65,421 | 22.21% | -22.21% |
 
@@ -36,6 +36,8 @@ Positive bias = the model over-forecast on average.
 ## Limitations
 - Only 24 months of history, the first months being the company's ramp-up; seasonality cannot be estimated reliably.
 - Seven backtest origins make the error estimates and intervals indicative only.
+- The synthetic signups grow linearly by construction, which suits the bridge model's linear new-MRR trend. On real data
+  its backtest advantage over drift / Holt would likely be smaller.
 - Point forecasts are conditional on the business continuing as observed; churn shocks or macro changes are not modelled.
 
 ![forecast](../figures/forecast/mrr_forecast.png)

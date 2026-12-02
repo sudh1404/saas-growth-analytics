@@ -172,9 +172,15 @@ DEFINE
 
     // ------------------------------------------------------------------ 8. Cohort retention (ignores the date slicer)
     // Matrix: rows dim_accounts[cohort_month], columns fct_mrr[months_since_start] (filter 0..12).
+    // Only cohorts old enough to have reached month k count in the denominator; otherwise a pooled curve
+    // (no cohort on rows) divides month-12 survivors by every cohort and drifts towards zero.
     MEASURE '_Measures'[Cohort Customers] =
-        CALCULATE ( DISTINCTCOUNT ( fct_mrr[account_id] ), REMOVEFILTERS ( dim_date ),
-                    REMOVEFILTERS ( fct_mrr[months_since_start] ), fct_mrr[months_since_start] = 0 )
+        VAR _k = MAX ( fct_mrr[months_since_start] )
+        VAR _last = CALCULATE ( MAX ( fct_mrr[month] ), REMOVEFILTERS () )
+        RETURN
+            CALCULATE ( DISTINCTCOUNT ( fct_mrr[account_id] ), REMOVEFILTERS ( dim_date ),
+                        REMOVEFILTERS ( fct_mrr[months_since_start] ), fct_mrr[months_since_start] = 0,
+                        fct_mrr[cohort_month] <= EDATE ( _last, -_k ) )
     MEASURE '_Measures'[Cohort Retained Customers] =
         CALCULATE ( DISTINCTCOUNT ( fct_mrr[account_id] ), REMOVEFILTERS ( dim_date ), fct_mrr[is_active] = TRUE () )
     // Format: 0%

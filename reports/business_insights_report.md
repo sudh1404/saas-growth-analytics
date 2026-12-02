@@ -56,11 +56,11 @@
 ## 5. What are the main drivers of churn?
 - **Finding:** churn is concentrated early (30% of churners leave within 2 months) and on the entry plan
   (customers who started on Starter churn 3.58% per month vs 1.64% for Business).
-  The churn model's strongest signals are support tickets in the last 90 days, sessions per seat (engagement), recent failed payments and MRR / plan level.
+  The churn model's strongest signals are support tickets in the last 90 days, sessions per seat (engagement), recent failed payments and tenure.
 - **Metric:** churn reasons - payment failure 28%, too expensive 20%, missing features 16%, switched competitor 15%, low usage 14%, business closed 6%.
-  2025 churned MRR: $67,188. Model (out-of-time test): ROC-AUC 0.74,
-  PR-AUC 0.32 vs a 8.2% base rate.
-- **Why it matters:** 198 active customers are High risk today ($13,572 MRR); these are identifiable before they leave.
+  2025 churned MRR: $67,188. Model (out-of-time test): ROC-AUC 0.72,
+  PR-AUC 0.30 vs a 8.4% base rate.
+- **Why it matters:** 48 active customers are High risk today ($3,352 MRR); these are identifiable before they leave.
 - **Action:** dunning upgrade for payment failures; CSM playbook triggered by support-ticket spikes and usage drops; first-90-days onboarding programme.
 
 ## 6. Which subscription plans contribute most to revenue?
@@ -100,7 +100,7 @@
 | 1 | Fix involuntary churn: card updater, pre-expiry emails, smarter retries, grace period | Finance / Billing | 28% of churn is payment failure | Halving it would have kept ~$12,040 of MRR lost in 2025 |
 | 2 | Ship the pricing-page annual-discount banner (A/B: **SHIP**) | Growth | lift +18.4%, p = 0.004, guardrails OK | $1,319-$6,799 new MRR per month (95% CI) |
 | 3 | Activation programme: teammate-invite step, templates, nudges | Product | 49% leak at project -> activation | +5pp activation ~ 218 more customers |
-| 4 | Risk-based Customer Success outreach using churn scores | Customer Success | 198 High-risk customers, $13,572 MRR | Measure with a 10-20% holdout before scaling |
+| 4 | Risk-based Customer Success outreach using churn scores | Customer Success | 48 High-risk customers, $3,352 MRR | Measure with a 10-20% holdout before scaling |
 | 5 | Re-allocate paid budget toward Content and referral | Marketing | LTV/CAC 8.8x vs 3.5x | ~99 more customers/yr for the same spend |
 | 6 | Expansion motions and an NRR target (>= 95%) | CS / Product | NRR 82%, GRR 69% | Every +1pt of NRR ~ $41,761 ARR |
 

@@ -11,14 +11,18 @@
 ## Leakage prevention and validation
 | split | cutoffs | rows | customers | churn rate |
 |---|---|---:|---:|---:|
-| train | 2024-06-30 .. 2025-03-31 | 16,081 | 2,796 | 7.9% |
-| validation | 2025-04-30 .. 2025-06-30 | 8,372 | 3,127 | 8.1% |
-| test | 2025-07-31 .. 2025-09-30 | 10,227 | 3,802 | 8.2% |
+| train | 2024-06-30 .. 2024-12-31 | 9,412 | 2,066 | 7.8% |
+| validation | 2025-03-31 .. 2025-05-31 | 7,820 | 2,945 | 8.3% |
+| test | 2025-08-31 .. 2025-09-30 | 7,010 | 3,704 | 8.4% |
 
 - Features use only events stamped on or before the cutoff and **complete** usage months (the in-progress month is excluded).
-- Splits are **out-of-time**; the test set is scored once, after model and threshold were fixed on validation.
-- The same customer can appear in several snapshots (different cutoffs); because splits are by time, no future
-  information reaches training.
+- Splits are **out-of-time** with a **3-month purge gap** between sets. A label looks 3 months past its cutoff, so the
+  last training labels end on 2025-03-31 (the first validation cutoff) and the last
+  validation labels end on 2025-08-31 (the first test cutoff). Snapshots inside
+  the gaps are dropped. The boundaries live in `analysis/churn_split.py` and are checked by `tests/test_churn_split.py`.
+- The test set is scored once, after model and threshold were fixed on validation.
+- The same customer can appear in several snapshots (different cutoffs). The test therefore measures performance on
+  *future months of known customers*, which is how the model is used, not on never-seen customers.
 
 ## Features (14 numeric + 4 categorical)
 Plan and MRR at the cutoff, tenure, activation flag, sessions per seat (last 3 complete months), usage trend
@@ -28,45 +32,45 @@ Plan and MRR at the cutoff, tenure, activation flag, sessions per seat (last 3 c
 ## Model comparison (hold-out test)
 | model | accuracy | precision | recall | F1 | ROC-AUC | PR-AUC | Brier | threshold | net value |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| baseline_majority | 0.918 | 0.000 | 0.000 | 0.000 | 0.500 | 0.082 | 0.076 | 0.08 | $0 |
-| logistic_regression | 0.918 | 0.500 | 0.178 | 0.262 | 0.735 | 0.313 | 0.067 | 0.32 | $8,088 |
-| gradient_boosting | 0.901 | 0.364 | 0.268 | 0.309 | 0.744 | 0.322 | 0.066 | 0.22 | $6,538 |
+| baseline_majority | 0.916 | 0.000 | 0.000 | 0.000 | 0.500 | 0.084 | 0.077 | 0.08 | $0 |
+| logistic_regression | 0.920 | 0.603 | 0.145 | 0.234 | 0.719 | 0.301 | 0.069 | 0.36 | $5,532 |
+| gradient_boosting | 0.911 | 0.430 | 0.179 | 0.253 | 0.709 | 0.270 | 0.071 | 0.35 | $4,364 |
 
-Selected: **gradient boosting** (highest validation PR-AUC). Note: on the hold-out test, **logistic regression** produced more net value ($8,088 vs $6,538) at its own threshold. The choice was fixed on validation before looking at test, so it is reported rather than switched - the two models are close, and the simpler logistic regression is a defensible alternative where explainability matters most. Accuracy is shown for completeness, but with a
-8.2% base rate a model that predicts "nobody churns" is already 91.8% accurate, so it is not used for selection.
+Selected: **logistic regression** (highest validation PR-AUC). 95% confidence intervals on the test set (bootstrap that
+resamples whole customers): ROC-AUC 0.69-0.75, PR-AUC 0.25-0.35 (base rate 8.4%). Accuracy is shown for completeness, but with a
+8.4% base rate a model that predicts "nobody churns" is already 91.6% accurate, so it is not used for selection.
 
 ## Choosing the threshold: false positives vs false negatives
 - **False positive** (we contact a customer who would have stayed): costs ~$40 of CSM time / incentive.
 - **False negative** (we miss a churner): loses the chance to save them, worth
   25% x 80% margin x 12 months x their MRR (≈ $197 for an average customer).
-- Because a miss costs far more than a wasted call, the value-maximising threshold is low (**0.22**), which trades
-  precision for recall. On the test set it flags 6% of customers, catches
-  27% of churners at 36% precision, and creates an estimated
-  **$6,538** of net value over three monthly cohorts. If CSM capacity is the constraint, raise the threshold.
+- The threshold that maximised expected net value on validation is **0.36**. On the test set it flags 2% of customers, catches
+  14% of churners at 60% precision, and creates an estimated
+  **$5,532** of net value over the 2 monthly test snapshots. If CSM capacity is the constraint, raise the threshold.
 
 ## Churn drivers (permutation importance on the test set)
 | feature | PR-AUC drop | direction |
 |---|---:|---|
-| tickets_90d | 0.1991 | higher -> more churn |
-| sessions_per_seat_3m | 0.0438 | higher -> less churn |
-| failed_attempts_90d | 0.0341 | higher -> more churn |
-| mrr | 0.0198 | higher -> less churn |
-| tenure_months | 0.0163 | higher -> more churn |
-| acquisition_channel | 0.0115 | categorical |
-| usage_trend | 0.0091 | higher -> less churn |
-| failed_attempts_total | 0.0054 | higher -> less churn |
-| company_size | 0.0040 | categorical |
-| log_seats | 0.0025 | higher -> less churn |
+| tickets_90d | 0.1737 | higher -> more churn |
+| sessions_per_seat_3m | 0.0673 | higher -> less churn |
+| failed_attempts_90d | 0.0292 | higher -> more churn |
+| tenure_months | 0.0236 | higher -> less churn |
+| mrr | 0.0125 | higher -> less churn |
+| acquisition_channel | 0.0123 | categorical |
+| tickets_total | 0.0093 | higher -> more churn |
+| company_size | 0.0059 | categorical |
+| upgrades | 0.0043 | higher -> more churn |
+| no_usage_history | 0.0019 | higher -> less churn |
 
 ## Risk tiers for customers active at 2025-12-31
-Tiers: **High** = probability >= action threshold (0.22); **Medium** = above the historical base rate (8.1%);
+Tiers: **High** = probability >= action threshold (0.36); **Medium** = above the historical base rate (8.1%);
 **Low** = below the base rate.
 
 | tier | customers | MRR | avg probability | expected MRR loss (3m) | recommended action |
 |---|---:|---:|---:|---:|---|
-| High | 198 | $13,572 | 34.2% | $4,565 | CSM call within 7 days; payment-method update if payment failed; offer annual plan / training session |
-| Medium | 706 | $46,614 | 12.7% | $5,986 | Automated re-engagement: feature tips, in-app nudges, check-in email from CSM |
-| Low | 3,329 | $287,821 | 4.4% | $11,292 | Business as usual; target with expansion offers |
+| High | 48 | $3,352 | 46.6% | $1,538 | CSM call within 7 days; payment-method update if payment failed; offer annual plan / training session |
+| Medium | 1,127 | $72,523 | 14.3% | $10,381 | Automated re-engagement: feature tips, in-app nudges, check-in email from CSM |
+| Low | 3,058 | $272,132 | 3.9% | $9,783 | Business as usual; target with expansion offers |
 
 Each customer in `data/marts/churn_scores.parquet` also carries `risk_reasons` (rule-based reason codes such as
 "usage down 30%+" or "recent failed payment") so Customer Success knows *why* they were flagged.
@@ -81,7 +85,11 @@ Each customer in `data/marts/churn_scores.parquet` also carries `risk_reasons` (
 
 ## Limitations
 - Synthetic data: the churn mechanism was generated by `scripts/generate_data.py`, so the model can recover it unusually well.
-- Snapshots of the same customer are correlated; metrics are point estimates without confidence intervals.
+- Snapshots of the same customer are correlated; confidence intervals therefore resample whole customers.
+- The test window covers only 2 monthly snapshots (the purge gap costs data). Results are a reasonable sanity check,
+  not proof of stable performance.
+- **Not production-ready:** there is no monitoring, drift detection, retraining schedule or measured save rate. It is a
+  prototype that shows the method; real deployment would start with the hold-out experiment in recommendation 5.
 - Economic assumptions (save rate, outreach cost) are illustrative and should be replaced with measured values.
 
 ![evaluation](../figures/churn_model/churn_model_evaluation.png)

@@ -22,7 +22,8 @@ STEPS = [
     ("validate", "Validate raw data (26 integrity checks)", [PY, "scripts/validate_raw.py"], None),
     ("load", "Load raw CSVs into DuckDB", [PY, "scripts/load_raw.py"], None),
     # dbt runs from inside saas_dbt/ so the relative warehouse path in profiles.yml resolves
-    ("dbt", "dbt build (models + tests)", ["dbt", "build", "--profiles-dir", "."], "saas_dbt"),
+    # dbt is started through this same Python, so it works even when the dbt command is not on PATH (common on Windows)
+    ("dbt", "dbt build (models + tests)", [PY, "-c", "from dbt.cli.main import cli; cli()", "build", "--profiles-dir", "."], "saas_dbt"),
     ("sql", "Run SQL analyses", [PY, "scripts/run_sql_analyses.py"], None),
     ("eda", "Exploratory data analysis", [PY, "analysis/eda.py"], None),
     ("ab_test", "A/B test readout", [PY, "analysis/ab_test.py"], None),
@@ -31,6 +32,7 @@ STEPS = [
     ("export", "Export marts for Power BI + validation targets", [PY, "scripts/export_marts.py"], None),
     ("insights", "Business insights report", [PY, "analysis/business_insights.py"], None),
     ("dictionary", "Data dictionary", [PY, "scripts/build_data_dictionary.py"], None),
+    ("web", "Build live web dashboard data (site/)", [PY, "scripts/build_web_dashboard.py"], None),
 ]
 
 start = 0

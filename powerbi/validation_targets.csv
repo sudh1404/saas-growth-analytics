@@ -14,7 +14,7 @@ Acquisition,Activated Customers (all time),no filters,6892.0
 Acquisition,Paying Customers from signups (all time),no filters,5539.0
 Acquisition,Overall Conversion (signup -> paid),no filters,0.2038
 Acquisition,Total Signups,channel = paid_search,6783.0
-Retention,High-Risk Customers,no filters,198.0
+Retention,High-Risk Customers,no filters,48.0
 Revenue,ARPA (Dec 2025),no filters,82.2129
 Revenue,"LTV (all time, paid channels)",channel type = Paid,2068.2357
 Revenue,CAC,channel = paid_search,487.064

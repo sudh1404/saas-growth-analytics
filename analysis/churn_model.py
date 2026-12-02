@@ -7,10 +7,16 @@ TARGET
 LEAKAGE CONTROLS
   * Every feature is computed only from data stamped <= T (payments, tickets, plan changes) and from usage months
     that are fully complete before T (a usage row for month M covers mid-M to mid-M+1, so only M <= T - 1 month).
-  * Snapshots are split by TIME, never randomly: a customer's future can not leak into training.
-      train      cutoffs 2024-06-30 .. 2025-03-31   (labels observable by 2025-06-30)
-      validation cutoffs 2025-04-30 .. 2025-06-30   (used only to choose model + decision threshold)
-      test       cutoffs 2025-07-31 .. 2025-09-30   (untouched hold-out, reported once)
+  * Snapshots are split by TIME, never randomly, with a 3-month PURGE GAP between sets (see churn_split.py).
+    A label looks 3 months ahead, so without the gap the last training labels would observe the validation
+    months (and validation labels the test months). Snapshots inside a gap are dropped.
+      train      cutoffs 2024-06-30 .. 2024-12-31   (labels observed until 2025-03-31)
+      [purged]   cutoffs 2025-01-31 .. 2025-02-28
+      validation cutoffs 2025-03-31 .. 2025-05-31   (labels until 2025-08-31; picks model + decision threshold)
+      [purged]   cutoffs 2025-06-30 .. 2025-07-31
+      test       cutoffs 2025-08-31 .. 2025-09-30   (labels until 2025-12-31; untouched hold-out, reported once)
+  * The same customer can appear in several sets at different cutoffs. That is intended: the model is used to
+    score existing customers, so the test measures "future months for known customers", not "unseen customers".
   * The final model is refit on train + validation + test snapshots and scores customers active at 2025-12-31.
 
 DECISION THRESHOLD (business framing, assumptions documented in docs/metric_definitions.md)
@@ -39,6 +45,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 import viz_style as vs
+from churn_split import assign_split, describe
 from viz_style import plt
 
 vs.apply()
@@ -50,87 +57,8 @@ SAVE_RATE = 0.25            # share of contacted true churners retained
 GROSS_MARGIN = 0.80
 SAVED_MONTHS = 12           # months of margin preserved by a save
 
-FEATURES_SQL = """
-with cutoffs as (
-    select cast(d + interval 1 month - interval 1 day as date) as t
-    from generate_series(date '{first}', date '{last}', interval 1 month) g(d)
-),
-active as (
-    select c.t, m.account_id, m.plan_id, m.mrr
-    from cutoffs c
-    join marts.fct_mrr m on m.month = date_trunc('month', c.t) and m.mrr > 0
-),
-usage as (
-    select a.t, a.account_id,
-           avg(case when u.usage_month >  date_trunc('month', a.t) - interval 4 month then u.sessions_per_seat end) as sps_3m,
-           avg(case when u.usage_month <= date_trunc('month', a.t) - interval 4 month
-                     and u.usage_month >  date_trunc('month', a.t) - interval 7 month then u.sessions_per_seat end) as sps_prior_3m,
-           avg(case when u.usage_month >  date_trunc('month', a.t) - interval 4 month then u.active_seats end)      as seats_3m,
-           count(case when u.usage_month > date_trunc('month', a.t) - interval 4 month and u.sessions is null then 1 end) as missing_usage_months
-    from active a
-    join marts.fct_usage_monthly u
-      on u.account_id = a.account_id and u.usage_month <= date_trunc('month', a.t) - interval 1 month
-    group by 1, 2
-),
-pays as (
-    select a.t, a.account_id,
-           count(case when not p.is_success and p.attempted_at > a.t - interval 90 day then 1 end) as failed_attempts_90d,
-           count(case when not p.is_success then 1 end)                                           as failed_attempts_total
-    from active a join marts.fct_payments p on p.account_id = a.account_id and p.attempted_at <= a.t
-    group by 1, 2
-),
-tickets as (
-    select a.t, a.account_id,
-           count(case when e.event_ts > a.t - interval 90 day then 1 end) as tickets_90d,
-           count(*)                                                       as tickets_total
-    from active a join marts.fct_product_events e
-      on e.account_id = a.account_id and e.event_name = 'support_ticket_opened' and e.event_ts <= a.t
-    group by 1, 2
-),
-changes as (
-    select a.t, a.account_id,
-           count(case when s.start_reason = 'upgrade' then 1 end)   as upgrades,
-           count(case when s.start_reason = 'downgrade' then 1 end) as downgrades
-    from active a join staging.stg_subscriptions s on s.account_id = a.account_id and s.start_date <= a.t
-    group by 1, 2
-)
-select
-    a.t                                                         as cutoff,
-    a.account_id,
-    cast(a.plan_id as varchar)                                  as plan,
-    a.mrr,
-    d.company_size,
-    d.acquisition_channel,
-    d.country,
-    d.is_activated::int                                         as is_activated,
-    datediff('month', d.first_paid_date, a.t)                   as tenure_months,
-    coalesce(u.sps_3m, -1)                                      as sessions_per_seat_3m,      -- -1 = no complete usage month yet
-    (u.sps_3m is null)::int                                     as no_usage_history,
-    coalesce(u.sps_3m / nullif(u.sps_prior_3m, 0), 1)           as usage_trend,
-    ln(1 + coalesce(u.seats_3m, 0))                             as log_seats,
-    coalesce(u.missing_usage_months, 0)                         as missing_usage_months,
-    coalesce(p.failed_attempts_90d, 0)                          as failed_attempts_90d,
-    coalesce(p.failed_attempts_total, 0)                        as failed_attempts_total,
-    coalesce(k.tickets_90d, 0)                                  as tickets_90d,
-    coalesce(k.tickets_total, 0)                                as tickets_total,
-    coalesce(c.upgrades, 0)                                     as upgrades,
-    coalesce(c.downgrades, 0)                                   as downgrades,
-    (d.churned_date is not null and d.churned_date > a.t
-       and d.churned_date <= a.t + interval 3 month)::int       as churned_next_3m
-from active a
-join marts.dim_accounts d using (account_id)
-left join usage   u using (t, account_id)
-left join pays    p using (t, account_id)
-left join tickets k using (t, account_id)
-left join changes c using (t, account_id)
-order by a.t, a.account_id      -- deterministic row order => reproducible model fits
-"""
+from churn_features import CAT, FEATURES_SQL, NUM, TARGET  # noqa: E402
 
-NUM = ["mrr", "is_activated", "tenure_months", "sessions_per_seat_3m", "no_usage_history", "usage_trend", "log_seats",
-       "missing_usage_months", "failed_attempts_90d", "failed_attempts_total", "tickets_90d", "tickets_total",
-       "upgrades", "downgrades"]
-CAT = ["plan", "company_size", "acquisition_channel", "country"]
-TARGET = "churned_next_3m"
 
 with duckdb.connect(str(vs.DB), read_only=True) as con:
     hist = con.sql(FEATURES_SQL.format(first="2024-06-01", last="2025-09-01")).df()
@@ -138,9 +66,12 @@ with duckdb.connect(str(vs.DB), read_only=True) as con:
     plan_names = dict(con.sql("select cast(plan_id as varchar), plan_name from marts.dim_plans").fetchall())
 
 hist["cutoff"] = pd.to_datetime(hist.cutoff)
-train = hist[hist.cutoff <= "2025-03-31"]
-valid = hist[(hist.cutoff > "2025-03-31") & (hist.cutoff <= "2025-06-30")]
-test = hist[hist.cutoff > "2025-06-30"]
+hist["split"] = assign_split(hist.cutoff)
+print(f"purged snapshots (inside the 3-month gaps): {(hist.split == 'purged').sum():,}")
+hist = hist[hist.split != "purged"].reset_index(drop=True)
+train = hist[hist.split == "train"]
+valid = hist[hist.split == "validation"]
+test = hist[hist.split == "test"]
 split_info = {k: {"rows": len(d), "customers": int(d.account_id.nunique()), "churn_rate": float(d[TARGET].mean()),
                   "cutoffs": f"{d.cutoff.min():%Y-%m-%d} .. {d.cutoff.max():%Y-%m-%d}"}
               for k, d in [("train", train), ("validation", valid), ("test", test)]}
@@ -205,6 +136,27 @@ for name, pipe in fitted.items():
     test_metrics[name] = metrics(test[TARGET].values, pt, thr)
     test_metrics[name]["net_value"] = float(net_value(test[TARGET].values, pt, thr, test.mrr.values))
 pt_best = fitted[best].predict_proba(test[NUM + CAT])[:, 1]
+
+
+def cluster_bootstrap_ci(y, p, groups, n_boot=500, seed=SEED):
+    """95% CI for ROC-AUC and PR-AUC, resampling whole customers (snapshots of one customer are correlated)."""
+    rng = np.random.default_rng(seed)
+    ids = np.unique(groups)
+    idx_by_id = pd.Series(np.arange(len(groups))).groupby(groups).apply(np.array).reindex(ids).values
+    roc, pr = [], []
+    for _ in range(n_boot):
+        rows = np.concatenate(idx_by_id[rng.integers(0, len(ids), len(ids))])
+        if y[rows].min() == y[rows].max():
+            continue
+        roc.append(roc_auc_score(y[rows], p[rows]))
+        pr.append(average_precision_score(y[rows], p[rows]))
+    q = lambda v: [float(np.percentile(v, 2.5)), float(np.percentile(v, 97.5))]
+    return {"roc_auc_95ci": q(roc), "pr_auc_95ci": q(pr), "n_boot": len(roc)}
+
+
+test_ci = cluster_bootstrap_ci(test[TARGET].values, pt_best, test.account_id.values)
+print(f"95% CI (customer bootstrap): ROC-AUC {test_ci['roc_auc_95ci'][0]:.3f}-{test_ci['roc_auc_95ci'][1]:.3f}  "
+      f"PR-AUC {test_ci['pr_auc_95ci'][0]:.3f}-{test_ci['pr_auc_95ci'][1]:.3f}")
 mt = pd.DataFrame(test_metrics).T
 print("\nHOLD-OUT TEST")
 print(mt[["accuracy", "precision", "recall", "f1", "roc_auc", "pr_auc", "brier", "threshold", "flagged_pct", "net_value"]]
@@ -348,8 +300,10 @@ vs.footnote(fig)
 vs.save(fig, "churn_calibration", "churn_model")
 
 # ---------------------------------------------------------------- report
-results = {"target": "churned within 3 months after a month-end cutoff", "splits": split_info, "selected_model": best,
-           "selection_metric": "validation PR-AUC", "threshold": THR, "validation": val_scores, "test": test_metrics,
+SPLIT_WINDOWS = describe()
+results = {"target": "churned within 3 months after a month-end cutoff", "splits": split_info,
+           "split_windows": SPLIT_WINDOWS, "purge_gap_months": 3, "selected_model": best,
+           "selection_metric": "validation PR-AUC", "test_confidence_intervals": test_ci, "threshold": THR, "validation": val_scores, "test": test_metrics,
            "permutation_importance": imp.round(5).to_dict(),
            "assumptions": {"outreach_cost": OUTREACH_COST, "save_rate": SAVE_RATE, "gross_margin": GROSS_MARGIN,
                            "saved_months": SAVED_MONTHS},
@@ -383,9 +337,13 @@ md = f"""# Churn prediction model
 """ + "\n".join(f"| {k} | {v['cutoffs']} | {v['rows']:,} | {v['customers']:,} | {v['churn_rate']:.1%} |" for k, v in split_info.items()) + f"""
 
 - Features use only events stamped on or before the cutoff and **complete** usage months (the in-progress month is excluded).
-- Splits are **out-of-time**; the test set is scored once, after model and threshold were fixed on validation.
-- The same customer can appear in several snapshots (different cutoffs); because splits are by time, no future
-  information reaches training.
+- Splits are **out-of-time** with a **3-month purge gap** between sets. A label looks 3 months past its cutoff, so the
+  last training labels end on {SPLIT_WINDOWS['train']['labels_observed_until']} (the first validation cutoff) and the last
+  validation labels end on {SPLIT_WINDOWS['validation']['labels_observed_until']} (the first test cutoff). Snapshots inside
+  the gaps are dropped. The boundaries live in `analysis/churn_split.py` and are checked by `tests/test_churn_split.py`.
+- The test set is scored once, after model and threshold were fixed on validation.
+- The same customer can appear in several snapshots (different cutoffs). The test therefore measures performance on
+  *future months of known customers*, which is how the model is used, not on never-seen customers.
 
 ## Features ({len(NUM)} numeric + {len(CAT)} categorical)
 Plan and MRR at the cutoff, tenure, activation flag, sessions per seat (last 3 complete months), usage trend
@@ -397,17 +355,17 @@ Plan and MRR at the cutoff, tenure, activation flag, sessions per seat (last 3 c
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 {rows}
 
-Selected: **{best.replace('_', ' ')}** (highest validation PR-AUC).{alt_note} Accuracy is shown for completeness, but with a
+Selected: **{best.replace('_', ' ')}** (highest validation PR-AUC). 95% confidence intervals on the test set (bootstrap that
+resamples whole customers): ROC-AUC {test_ci['roc_auc_95ci'][0]:.2f}-{test_ci['roc_auc_95ci'][1]:.2f}, PR-AUC {test_ci['pr_auc_95ci'][0]:.2f}-{test_ci['pr_auc_95ci'][1]:.2f} (base rate {test[TARGET].mean():.1%}).{alt_note} Accuracy is shown for completeness, but with a
 {test[TARGET].mean():.1%} base rate a model that predicts "nobody churns" is already {1 - test[TARGET].mean():.1%} accurate, so it is not used for selection.
 
 ## Choosing the threshold: false positives vs false negatives
 - **False positive** (we contact a customer who would have stayed): costs ~${OUTREACH_COST:.0f} of CSM time / incentive.
 - **False negative** (we miss a churner): loses the chance to save them, worth
   {SAVE_RATE:.0%} x {GROSS_MARGIN:.0%} margin x {SAVED_MONTHS} months x their MRR (≈ ${SAVE_RATE * GROSS_MARGIN * SAVED_MONTHS * score.mrr.mean():,.0f} for an average customer).
-- Because a miss costs far more than a wasted call, the value-maximising threshold is low (**{THR:.2f}**), which trades
-  precision for recall. On the test set it flags {test_metrics[best]['flagged_pct']:.0%} of customers, catches
+- The threshold that maximised expected net value on validation is **{THR:.2f}**. On the test set it flags {test_metrics[best]['flagged_pct']:.0%} of customers, catches
   {test_metrics[best]['recall']:.0%} of churners at {test_metrics[best]['precision']:.0%} precision, and creates an estimated
-  **${test_metrics[best]['net_value']:,.0f}** of net value over three monthly cohorts. If CSM capacity is the constraint, raise the threshold.
+  **${test_metrics[best]['net_value']:,.0f}** of net value over the {test.cutoff.nunique()} monthly test snapshots. If CSM capacity is the constraint, raise the threshold.
 
 ## Churn drivers (permutation importance on the test set)
 | feature | PR-AUC drop | direction |
@@ -436,7 +394,11 @@ Each customer in `data/marts/churn_scores.parquet` also carries `risk_reasons` (
 
 ## Limitations
 - Synthetic data: the churn mechanism was generated by `scripts/generate_data.py`, so the model can recover it unusually well.
-- Snapshots of the same customer are correlated; metrics are point estimates without confidence intervals.
+- Snapshots of the same customer are correlated; confidence intervals therefore resample whole customers.
+- The test window covers only 2 monthly snapshots (the purge gap costs data). Results are a reasonable sanity check,
+  not proof of stable performance.
+- **Not production-ready:** there is no monitoring, drift detection, retraining schedule or measured save rate. It is a
+  prototype that shows the method; real deployment would start with the hold-out experiment in recommendation 5.
 - Economic assumptions (save rate, outreach cost) are illustrative and should be replaced with measured values.
 
 ![evaluation](../figures/churn_model/churn_model_evaluation.png)

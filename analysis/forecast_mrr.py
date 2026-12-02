@@ -201,6 +201,8 @@ Positive bias = the model over-forecast on average.
 ## Limitations
 - Only 24 months of history, the first months being the company's ramp-up; seasonality cannot be estimated reliably.
 - Seven backtest origins make the error estimates and intervals indicative only.
+- The synthetic signups grow linearly by construction, which suits the bridge model's linear new-MRR trend. On real data
+  its backtest advantage over drift / Holt would likely be smaller.
 - Point forecasts are conditional on the business continuing as observed; churn shocks or macro changes are not modelled.
 
 ![forecast](../figures/forecast/mrr_forecast.png)
